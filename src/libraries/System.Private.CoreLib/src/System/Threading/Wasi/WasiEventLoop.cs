@@ -33,7 +33,8 @@ namespace System.Threading
         {
             s_hostDriven = true;
             CheckPollables(null);
-            ThreadPoolWorkQueue.Dispatch();
+            if (!ExecutionContext.IsoplaneHandoffRequested())
+                ThreadPoolWorkQueue.Dispatch();
         }
 
         internal static Task RegisterWasiPollableHandle(int handle, bool ownsPollable, CancellationToken cancellationToken)

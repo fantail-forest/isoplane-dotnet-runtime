@@ -58,6 +58,10 @@ namespace System.Threading
 
         // The Isoplane SDK reaches the thread pool's dispatch partition through
         // these, since ExecutionContext is a type its accessors can name.
+        private static Func<bool>? s_isoplaneHandoff;
+        internal static void IsoplaneSetHandoffProbe(Func<bool> probe) => s_isoplaneHandoff = probe;
+        internal static bool IsoplaneHandoffRequested() => s_isoplaneHandoff?.Invoke() == true;
+
         internal static AsyncLocal<long> IsoplaneDispatch() => ThreadPoolWorkQueue.s_isoplaneDispatch;
         internal static void IsoplaneOpen(long dispatch) => ThreadPoolWorkQueue.IsoplaneOpen(dispatch);
         internal static void IsoplaneEnter(long dispatch) => ThreadPoolWorkQueue.IsoplaneEnter(dispatch);

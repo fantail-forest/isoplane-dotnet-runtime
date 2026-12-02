@@ -36,7 +36,14 @@ namespace System.Runtime.CompilerServices
         /// <summary>Gets whether the task being awaited is completed.</summary>
         /// <remarks>This property is intended for compiler user rather than use directly in code.</remarks>
         /// <exception cref="NullReferenceException">The awaiter was not properly initialized.</exception>
-        public bool IsCompleted => m_task.IsCompleted;
+        public bool IsCompleted => TaskAwaiter.CanContinueInline(m_task);
+
+        internal static bool CanContinueInline(Task task) =>
+#if TARGET_WASI
+            task.IsCompleted && !ExecutionContext.IsoplaneHandoffRequested();
+#else
+            task.IsCompleted;
+#endif
 
         /// <summary>Schedules the continuation onto the <see cref="Task"/> associated with this <see cref="TaskAwaiter"/>.</summary>
         /// <param name="continuation">The action to invoke when the await operation completes.</param>
@@ -302,7 +309,7 @@ namespace System.Runtime.CompilerServices
         /// <summary>Gets whether the task being awaited is completed.</summary>
         /// <remarks>This property is intended for compiler user rather than use directly in code.</remarks>
         /// <exception cref="NullReferenceException">The awaiter was not properly initialized.</exception>
-        public bool IsCompleted => m_task.IsCompleted;
+        public bool IsCompleted => TaskAwaiter.CanContinueInline(m_task);
 
         /// <summary>Schedules the continuation onto the <see cref="Task"/> associated with this <see cref="TaskAwaiter"/>.</summary>
         /// <param name="continuation">The action to invoke when the await operation completes.</param>
@@ -400,7 +407,7 @@ namespace System.Runtime.CompilerServices
             /// <summary>Gets whether the task being awaited is completed.</summary>
             /// <remarks>This property is intended for compiler user rather than use directly in code.</remarks>
             /// <exception cref="NullReferenceException">The awaiter was not properly initialized.</exception>
-            public bool IsCompleted => ((m_options & ConfigureAwaitOptions.ForceYielding) == 0) && m_task.IsCompleted;
+            public bool IsCompleted => ((m_options & ConfigureAwaitOptions.ForceYielding) == 0) && TaskAwaiter.CanContinueInline(m_task);
 
             /// <summary>Schedules the continuation onto the <see cref="Task"/> associated with this <see cref="TaskAwaiter"/>.</summary>
             /// <param name="continuation">The action to invoke when the await operation completes.</param>
@@ -482,7 +489,7 @@ namespace System.Runtime.CompilerServices
             /// <summary>Gets whether the task being awaited is completed.</summary>
             /// <remarks>This property is intended for compiler user rather than use directly in code.</remarks>
             /// <exception cref="NullReferenceException">The awaiter was not properly initialized.</exception>
-            public bool IsCompleted => ((m_options & ConfigureAwaitOptions.ForceYielding) == 0) && m_task.IsCompleted;
+            public bool IsCompleted => ((m_options & ConfigureAwaitOptions.ForceYielding) == 0) && TaskAwaiter.CanContinueInline(m_task);
 
             /// <summary>Schedules the continuation onto the <see cref="Task"/> associated with this <see cref="TaskAwaiter"/>.</summary>
             /// <param name="continuation">The action to invoke when the await operation completes.</param>
