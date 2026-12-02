@@ -23,6 +23,9 @@ namespace System.Net.Security
 
         private static volatile int s_disableTlsResume = -1;
 
+        // A client session established while preparing an Isoplane template would be shared by every clone.
+        internal static bool IsoplaneTemplatePreparing { get; set; }
+
         internal static bool DisableTlsResume
         {
             get

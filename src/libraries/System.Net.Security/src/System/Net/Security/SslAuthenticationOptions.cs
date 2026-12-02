@@ -45,7 +45,8 @@ namespace System.Net.Security
 
             // Common options.
             AllowRenegotiation = sslClientAuthenticationOptions.AllowRenegotiation;
-            AllowTlsResume = sslClientAuthenticationOptions.AllowTlsResume;
+            AllowTlsResume = sslClientAuthenticationOptions.AllowTlsResume &&
+                !(OperatingSystem.IsWasi() && SslStream.IsoplaneTemplatePreparing);
             ApplicationProtocols = sslClientAuthenticationOptions.ApplicationProtocols;
             CheckCertName = !(sslClientAuthenticationOptions.CertificateChainPolicy?.VerificationFlags.HasFlag(X509VerificationFlags.IgnoreInvalidName) == true);
             EnabledSslProtocols = FilterOutIncompatibleSslProtocols(sslClientAuthenticationOptions.EnabledSslProtocols);

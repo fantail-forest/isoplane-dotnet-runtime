@@ -1,0 +1,8 @@
+<linker>
+  <assembly fullname="System.Net.Security">
+    <!-- Called by the Isoplane SDK while it prepares a template. -->
+    <type fullname="System.Net.Security.SslStream">
+      <method name="set_IsoplaneTemplatePreparing" />
+    </type>
+  </assembly>
+</linker>
