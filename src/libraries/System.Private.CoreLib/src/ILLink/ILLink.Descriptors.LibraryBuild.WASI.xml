@@ -14,6 +14,7 @@
 			<method name="ReseedAfterIsoplaneActivation" />
 		</type>
 		<type fullname="System.Threading.ExecutionContext">
+			<method name="IsoplaneSetHandoffProbe" />
 			<method name="IsoplaneDispatch" />
 			<method name="IsoplaneOpen" />
 			<method name="IsoplaneEnter" />

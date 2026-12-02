@@ -1211,7 +1211,7 @@ namespace System.Threading
 
 #if TARGET_WASI
                 // The host freezes the guest clock during a slice.
-                if (--remainingWorkItems == 0)
+                if (--remainingWorkItems == 0 || ExecutionContext.IsoplaneHandoffRequested())
                     return true;
 #endif
                 // Check if the dispatch quantum has expired
