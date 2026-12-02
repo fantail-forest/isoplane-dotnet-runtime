@@ -15,6 +15,7 @@ namespace System.Net.Security
     public partial class SslStream
     {
         internal static bool DisableTlsResume { get; }
+        internal static bool IsoplaneTemplatePreparing { get; }
 
         private class FakeOptions
         {
