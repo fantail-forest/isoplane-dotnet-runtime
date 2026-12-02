@@ -21,6 +21,10 @@
 #include <CommonCrypto/CommonRandom.h>
 #endif
 
+#ifdef __wasi__
+#include <sys/random.h>
+#endif
+
 #include "random.h"
 
 /*
@@ -33,7 +37,10 @@ void minipal_get_non_cryptographically_secure_random_bytes(uint8_t* buffer, int3
 {
     assert(buffer != NULL);
 
-#if HAVE_ARC4RANDOM_BUF
+#ifdef __wasi__
+    if (minipal_get_cryptographically_secure_random_bytes(buffer, bufferLength) != 0)
+        abort();
+#elif HAVE_ARC4RANDOM_BUF
     arc4random_buf(buffer, (size_t)bufferLength);
 #elif HAVE_BCRYPT_H
     // Fall back to the secure version
@@ -64,7 +71,7 @@ void minipal_get_non_cryptographically_secure_random_bytes(uint8_t* buffer, int3
         *(buffer + i) ^= num;
         num >>= 8;
     }
-#endif // HAVE_ARC4RANDOM_BUF
+#endif
 }
 
 /*
@@ -77,7 +84,18 @@ int32_t minipal_get_cryptographically_secure_random_bytes(uint8_t* buffer, int32
 {
     assert(buffer != NULL);
 
-#ifdef __EMSCRIPTEN__
+#ifdef __wasi__
+    // WASI libc limits each getentropy call to 256 bytes.
+    while (bufferLength > 0)
+    {
+        int32_t count = bufferLength > 256 ? 256 : bufferLength;
+        if (getentropy(buffer, (size_t)count) != 0)
+            return -1;
+        buffer += count;
+        bufferLength -= count;
+    }
+    return 0;
+#elif defined(__EMSCRIPTEN__)
     extern int32_t mono_wasm_browser_entropy(uint8_t* buffer, int32_t bufferLength);
     static bool sMissingBrowserCrypto;
     if (!sMissingBrowserCrypto)
