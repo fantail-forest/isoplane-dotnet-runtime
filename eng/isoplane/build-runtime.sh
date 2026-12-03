@@ -157,6 +157,9 @@ stage_feed() {
   unpack "$sdkpack" "$OUT/packs/wasi-sdk"
   # The platform runtime build selects its packs by version and checks
   # each resolved pack against the feed's digest.
+  jq --arg revision "$(git -C "$RUNTIME" rev-parse HEAD)" --slurpfile openssl "$OUT/openssl/component.json" \
+    '{dotnetRuntime: (. + {revision: $revision}), openssl: $openssl[0]}' \
+    "$RUNTIME/isoplane-release.json" > "$feed/components.json"
   cat > "$feed/Isoplane.GuestRuntime.props" <<EOF
 <Project>
   <PropertyGroup>
