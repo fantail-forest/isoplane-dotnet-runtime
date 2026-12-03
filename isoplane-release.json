@@ -1,0 +1,8 @@
+{
+  "version": "0.1.0",
+  "upstream": {
+    "repository": "dotnet/runtime",
+    "tag": "v10.0.14",
+    "revision": "6aa72daa24f66c01c3d7b6a32519e9d21396deec"
+  }
+}

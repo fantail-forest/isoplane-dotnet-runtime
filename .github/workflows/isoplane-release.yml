@@ -1,13 +1,9 @@
 name: Isoplane build release
 on:
   workflow_dispatch:
-    inputs:
-      revision:
-        description: Full commit on isoplane-revisions whose build to keep as a release
-        required: true
-        type: string
 permissions:
   contents: read
+concurrency: isoplane-component-release
 defaults:
   run:
     shell: bash
@@ -23,22 +19,39 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      REVISION: ${{ inputs.revision }}
+      REVISION: ${{ github.sha }}
     steps:
       - name: Require a landed revision
         run: |
-          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the full 40-character commit." >&2; exit 1; }
+          test "$GITHUB_REF" = refs/heads/isoplane-revisions
           status=$(gh api "repos/$GH_REPO/compare/isoplane-revisions...$REVISION" --jq .status)
           case "$status" in
             identical|behind) ;;
             *) echo "$REVISION is not on isoplane-revisions ($status)." >&2; exit 1 ;;
           esac
+      - name: Read the component version and verify its upstream base
+        run: |
+          gh api "repos/$GH_REPO/contents/isoplane-release.json?ref=$REVISION" -H 'Accept: application/vnd.github.raw' > component.json
+          version=$(jq -er '.version' component.json)
+          # Fork release tags use stable major.minor.patch versions.
+          part='(0|[1-9][0-9]*)'
+          [[ "$version" =~ ^${part}\.${part}\.${part}$ ]]
+          upstream=$(jq -er '.upstream.repository' component.json)
+          base=$(jq -er '.upstream.revision' component.json)
+          ref=$(jq -er '.upstream.tag' component.json)
+          test "$(gh api "repos/$upstream/commits/$ref" --jq .sha)" = "$base"
+          status=$(gh api "repos/$GH_REPO/compare/$base...$REVISION" --jq .status)
+          [[ "$status" = ahead || "$status" = identical ]]
+          echo "TAG=v$version" >> "$GITHUB_ENV"
       - name: Require a release of the pinned OpenSSL revision
         run: |
           fork=fantail-forest/isoplane-openssl
           openssl=$(gh api "repos/$GH_REPO/contents/eng/isoplane/manifest.env?ref=$REVISION" -H 'Accept: application/vnd.github.raw' | sed -n 's/^OPENSSL_REVISION=//p')
           [[ "$openssl" =~ ^[0-9a-f]{40}$ ]] || { echo "$REVISION pins no OpenSSL revision in eng/isoplane/manifest.env." >&2; exit 1; }
-          tag="isoplane-wasi-$openssl"
+          version=$(gh api "repos/$fork/contents/isoplane-release.json?ref=$openssl" -H 'Accept: application/vnd.github.raw' --jq .version)
+          tag="v$version"
+          jq --arg version "$version" --arg revision "$openssl" '.dependencies.openssl = {version: $version, revision: $revision}' component.json > component.tmp
+          mv component.tmp component.json
           tagged=$(gh api "repos/$fork/commits/$tag" --jq .sha) || { echo "$fork has no tag $tag; run its release workflow for $openssl." >&2; exit 1; }
           [ "$tagged" = "$openssl" ] || { echo "$fork: tag $tag is at $tagged, not at the pinned revision." >&2; exit 1; }
           assets=$(gh release view "$tag" --repo "$fork" --json isDraft,assets --jq 'select(.isDraft == false) | [.assets[].name] | join(" ")')
@@ -55,16 +68,21 @@ jobs:
           sha256sum --check SHA256SUMS
       - name: Publish the revision-specific runtime feed
         run: |
-          tag="isoplane-runtime-$REVISION"
+          tag="$TAG"
+          if ! gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$REVISION"; then
+            existing=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)
+            test "$existing" = "$REVISION" || { echo "$tag already identifies $existing." >&2; exit 1; }
+          fi
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
             if [ "$draft" = false ]; then
               echo "Release $tag is already published."
               exit 0
             fi
           else
-            gh release create "$tag" --target "$REVISION" --draft --prerelease \
-              --title "Isoplane runtime feed $REVISION" \
-              --notes 'Portable Mono runtime and WASI SDK packages built from this revision and its pinned dependencies. Includes original licenses and source identities.'
+            gh release create "$tag" --verify-tag --draft --title "Isoplane dotnet-runtime $tag" \
+              --notes "Built from $REVISION. See component.json for the upstream base."
           fi
-          gh release upload "$tag" runtime-feed.tar.gz SHA256SUMS --clobber
+          jq --arg revision "$REVISION" '. + {revision: $revision}' component.json > component.tmp
+          mv component.tmp component.json
+          gh release upload "$tag" runtime-feed.tar.gz SHA256SUMS component.json --clobber
           gh release edit "$tag" --draft=false --latest=false
