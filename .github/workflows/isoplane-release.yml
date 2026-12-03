@@ -29,16 +29,25 @@ jobs:
             identical|behind) ;;
             *) echo "$REVISION is not on isoplane-revisions ($status)." >&2; exit 1 ;;
           esac
-      - name: Read the component version and verify its upstream base
+      - name: Download the revision's build
         run: |
-          gh api "repos/$GH_REPO/contents/isoplane-release.json?ref=$REVISION" -H 'Accept: application/vnd.github.raw' > component.json
-          version=$(jq -er '.version' component.json)
+          run=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$REVISION&per_page=100" --jq '
+            [.workflow_runs[] | select(.path == ".github/workflows/isoplane.yml" and .event != "pull_request" and .conclusion == "success")]
+            | first | .id // empty')
+          [ -n "$run" ] || { echo "No successful build of $REVISION exists; push a branch at it to build one." >&2; exit 1; }
+          gh run download "$run" --name runtime-feed --dir .
+          sha256sum --check SHA256SUMS
+      - name: Verify the archived component provenance
+        run: |
+          tar -xOzf runtime-feed.tar.gz feed/components.json > components.json
+          test "$(jq -er '.dotnetRuntime.revision' components.json)" = "$REVISION"
+          version=$(jq -er '.dotnetRuntime.version' components.json)
           # Fork release tags use stable major.minor.patch versions.
           part='(0|[1-9][0-9]*)'
           [[ "$version" =~ ^${part}\.${part}\.${part}$ ]]
-          upstream=$(jq -er '.upstream.repository' component.json)
-          base=$(jq -er '.upstream.revision' component.json)
-          ref=$(jq -er '.upstream.tag' component.json)
+          upstream=$(jq -er '.dotnetRuntime.upstream.repository' components.json)
+          base=$(jq -er '.dotnetRuntime.upstream.revision' components.json)
+          ref=$(jq -er '.dotnetRuntime.upstream.tag' components.json)
           test "$(gh api "repos/$upstream/commits/$ref" --jq .sha)" = "$base"
           status=$(gh api "repos/$GH_REPO/compare/$base...$REVISION" --jq .status)
           [[ "$status" = ahead || "$status" = identical ]]
@@ -48,24 +57,14 @@ jobs:
           fork=fantail-forest/isoplane-openssl
           openssl=$(gh api "repos/$GH_REPO/contents/eng/isoplane/manifest.env?ref=$REVISION" -H 'Accept: application/vnd.github.raw' | sed -n 's/^OPENSSL_REVISION=//p')
           [[ "$openssl" =~ ^[0-9a-f]{40}$ ]] || { echo "$REVISION pins no OpenSSL revision in eng/isoplane/manifest.env." >&2; exit 1; }
-          version=$(gh api "repos/$fork/contents/isoplane-release.json?ref=$openssl" -H 'Accept: application/vnd.github.raw' --jq .version)
-          tag="v$version"
-          jq --arg version "$version" --arg revision "$openssl" '.dependencies.openssl = {version: $version, revision: $revision}' component.json > component.tmp
-          mv component.tmp component.json
+          test "$(jq -er '.openssl.revision' components.json)" = "$openssl"
+          tag="v$(jq -er '.openssl.version' components.json)"
           tagged=$(gh api "repos/$fork/commits/$tag" --jq .sha) || { echo "$fork has no tag $tag; run its release workflow for $openssl." >&2; exit 1; }
           [ "$tagged" = "$openssl" ] || { echo "$fork: tag $tag is at $tagged, not at the pinned revision." >&2; exit 1; }
           assets=$(gh release view "$tag" --repo "$fork" --json isDraft,assets --jq 'select(.isDraft == false) | [.assets[].name] | join(" ")')
           for asset in openssl-wasi.tar.gz SHA256SUMS; do
             [[ " $assets " == *" $asset "* ]] || { echo "$fork: release $tag lacks $asset or is not published." >&2; exit 1; }
           done
-      - name: Download the revision's build
-        run: |
-          run=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$REVISION&per_page=100" --jq '
-            [.workflow_runs[] | select(.path == ".github/workflows/isoplane.yml" and .event != "pull_request" and .conclusion == "success")]
-            | first | .id // empty')
-          [ -n "$run" ] || { echo "No successful build of $REVISION exists; push a branch at it to build one." >&2; exit 1; }
-          gh run download "$run" --name runtime-feed --dir .
-          sha256sum --check SHA256SUMS
       - name: Publish the revision-specific runtime feed
         run: |
           tag="$TAG"
@@ -80,9 +79,7 @@ jobs:
             fi
           else
             gh release create "$tag" --verify-tag --draft --title "Isoplane dotnet-runtime $tag" \
-              --notes "Built from $REVISION. See component.json for the upstream base."
+              --notes "Built from $REVISION. See components.json for the upstream base."
           fi
-          jq --arg revision "$REVISION" '. + {revision: $revision}' component.json > component.tmp
-          mv component.tmp component.json
-          gh release upload "$tag" runtime-feed.tar.gz SHA256SUMS component.json --clobber
+          gh release upload "$tag" runtime-feed.tar.gz SHA256SUMS components.json --clobber
           gh release edit "$tag" --draft=false --latest=false
